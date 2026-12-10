@@ -262,8 +262,7 @@ def run(mode):
         return
     state = Checkpoint.load(inbox)
     if state is None:
-        if mode == "poll":
-            raise PublicError("Пересылка ещё не запущена. Выполните ручной запуск в режиме start.")
+        # A scheduled run can finish setup after the owner sends /start.
         bot.check_private()
         state = Checkpoint(EWSDateTime.now(tz=UTC))
         # Confirm delivery to this chat before activating the subscription.

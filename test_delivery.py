@@ -65,13 +65,18 @@ class DeliveryTests(unittest.TestCase):
         self.bot.text.side_effect = range(1001, 1200)
         self.now = EWSDateTime.now(tz=UTC)
 
-    def test_initial_start_skips_history_then_catches_up_after_downtime(self):
+    def test_schedule_recovers_after_blocked_bot_without_backfilling_history(self):
         old = self.inbox.add("old", self.now - timedelta(days=1))
+        self.bot.text.side_effect = [app.TelegramError(403), 1001, 1002, 1003]
         secrets = dict.fromkeys(("EWS_EMAIL", "EWS_USERNAME", "EWS_PASSWORD", "TELEGRAM_BOT_TOKEN"), "example")
         with (patch.dict(os.environ, {**secrets, "TELEGRAM_CHAT_ID": "123"}),
               patch.object(app, "open_inbox", return_value=self.inbox),
               patch.object(app, "Bot", return_value=self.bot)):
-            app.run("start")
+            with self.assertRaises(app.TelegramError):
+                app.run("start")
+            self.assertIsNone(app.Checkpoint.load(self.inbox))
+            self.bot.reset_mock()
+            app.run("poll")  # The owner has now pressed Start in the private chat.
             since = app.Checkpoint.load(self.inbox).since
             app.run("start")  # Code updates must not reset the cutoff.
             self.bot.text.assert_called_once()
