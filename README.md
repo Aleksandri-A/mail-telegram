@@ -9,7 +9,7 @@ Python 3.12 на стандартном сервере GitHub Actions прове
 
    | Имя | Значение |
    | --- | --- |
-   | `EWS_EMAIL` | Адрес вашего ящика NSTU |
+   | `EWS_EMAIL` | Адрес вашего ящика  |
    | `EWS_USERNAME` | Логин Exchange в формате, который выдал вуз |
    | `EWS_PASSWORD` | Пароль Exchange |
    | `TELEGRAM_BOT_TOKEN` | Токен вашего бота |
