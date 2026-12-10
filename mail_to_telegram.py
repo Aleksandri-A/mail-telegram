@@ -282,6 +282,7 @@ def run(mode):
     elif mode == "poll":
         bot.check_private()
         sync(inbox, bot, state, EWSDateTime.now(tz=UTC))
+        print("Папка «Входящие» проверена.")
 
 
 def safe_main(action):

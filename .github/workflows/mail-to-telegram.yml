@@ -1,4 +1,8 @@
 name: Mail to Telegram
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Почта · автопроверка'
+      || (github.event_name == 'workflow_dispatch' && format('Почта · вручную · {0}', inputs.mode))
+      || 'Почта · настройка' }}
 
 on:
   push:
@@ -8,7 +12,7 @@ on:
       - requirements.txt
       - .github/workflows/mail-to-telegram.yml
   schedule:
-    - cron: '2-59/5 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       mode:
