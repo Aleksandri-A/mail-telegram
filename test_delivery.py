@@ -139,6 +139,21 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertNotIn("private message content", stream.getvalue())
 
+    def test_api_denial_explains_block_without_logging_arbitrary_response(self):
+        bot = app.Bot("dummy", "123")
+        for description, hint in (
+            ("Forbidden: bot was blocked by the user", "Разблокируйте"),
+            ("Forbidden: bot can't send messages to bots", "Получатель — бот"),
+            ("unexpected private response", "HTTP 403"),
+        ):
+            with self.subTest(hint=hint):
+                response = Mock(status_code=403)
+                response.json.return_value = {"ok": False, "description": description}
+                with (patch.object(bot.session, "post", return_value=response),
+                      self.assertRaisesRegex(app.TelegramError, hint) as exc):
+                    bot.check_private()
+                self.assertNotIn(description, str(exc.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

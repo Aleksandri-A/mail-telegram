@@ -34,7 +34,7 @@ class PublicError(Exception):
 
 
 class TelegramError(PublicError):
-    def __init__(self, status):
+    def __init__(self, status, description=None):
         self.status = status
         hint = {
             400: "Проверьте TELEGRAM_CHAT_ID и команду /start боту.",
@@ -43,6 +43,15 @@ class TelegramError(PublicError):
             404: "Проверьте TELEGRAM_BOT_TOKEN.",
             429: "Telegram временно ограничил частоту отправки.",
         }.get(status, "Попробуйте ещё раз позже.")
+        if status == 403 and isinstance(description, str):
+            # Report known Bot API reasons without echoing untrusted response text.
+            hint = {
+                "forbidden: bot was blocked by the user": "Бот заблокирован в указанном личном чате. Разблокируйте его и отправьте /start.",
+                "forbidden: bot can't initiate conversation with a user": "Бот не может первым начать диалог. Отправьте /start именно этому боту и проверьте TELEGRAM_CHAT_ID.",
+                "forbidden: bot can't send messages to bots": "Получатель — бот. В TELEGRAM_CHAT_ID нужен ID вашего личного аккаунта.",
+                "forbidden: bots can't send messages to bots": "Получатель — бот. В TELEGRAM_CHAT_ID нужен ID вашего личного аккаунта.",
+                "forbidden: user is deactivated": "Аккаунт получателя деактивирован. Проверьте TELEGRAM_CHAT_ID.",
+            }.get(description.strip().casefold(), hint)
         super().__init__(f"Telegram: HTTP {status}. {hint}")
 
 
@@ -86,6 +95,8 @@ class Bot:
             try:
                 data = response.json()
             except ValueError:
+                if response.status_code == 403:
+                    raise PublicError("Telegram: HTTP 403 без ответа Bot API. Доступ к API с этого сервера отклонён.") from None
                 raise TelegramError(response.status_code) from None
             if response.status_code == 200 and data.get("ok"):
                 return data["result"]
@@ -94,7 +105,7 @@ class Bot:
             if status == 429 and attempt < 2 and isinstance(delay, int) and 0 < delay <= 60:
                 time.sleep(delay)
                 continue
-            raise TelegramError(status)
+            raise TelegramError(status, description=data.get("description"))
 
     def check_private(self):
         chat = self.call("getChat")
