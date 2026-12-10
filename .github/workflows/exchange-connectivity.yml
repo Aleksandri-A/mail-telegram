@@ -1,0 +1,86 @@
+name: Exchange connectivity
+run-name: Проверка соединения с Exchange
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip --disable-pip-version-check install -r requirements.txt
+      - name: DNS, TCP 443, TLS и ответ EWS без авторизации
+        run: |
+          python -u - <<'PY'
+          import http.client
+          import re
+          import socket
+          import ssl
+          import time
+          from urllib.parse import urlsplit
+
+          import certifi
+          from mail_to_telegram import ENDPOINT
+
+          url = urlsplit(ENDPOINT)
+          if url.scheme != "https" or (url.port or 443) != 443 or not url.hostname or url.username or url.password:
+              raise SystemExit("Expected the configured HTTPS endpoint on port 443.")
+          host = url.hostname
+          timeout = 12
+          checks = []
+
+          def passed(label, since):
+              checks.append(f"{label} OK ({(time.monotonic() - since) * 1000:.0f} ms)")
+              print(checks[-1])
+
+          try:
+              stage, t = "DNS", time.monotonic()
+              socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+              passed(stage, t)
+              stage, t = "TCP/443", time.monotonic()
+              with socket.create_connection((host, 443), timeout=timeout) as raw:
+                  passed(stage, t)
+                  stage, t = "TLS", time.monotonic()
+                  ctx = ssl.create_default_context(cafile=certifi.where())
+                  with ctx.wrap_socket(raw, server_hostname=host) as tls:
+                      passed(f"{tls.version()} verified", t)
+                      stage, t = "EWS HTTP", time.monotonic()
+                      conn = http.client.HTTPSConnection(host, timeout=timeout, context=ctx)
+                      conn.sock = tls  # Probe HTTP on the same connection we just verified.
+                      try:
+                          conn.request("GET", url.path or "/", headers={"Connection": "close"})
+                          with conn.getresponse() as response:
+                              status = response.status
+                              headers = response.headers.get_all("WWW-Authenticate", [])
+                      finally:
+                          conn.close()
+                      schemes = [s for s in ("NTLM", "Negotiate", "Basic", "Bearer")
+                                 if any(re.search(rf"(?:^|,)\s*{s}(?:\s|,|$)", h, re.I) for h in headers)]
+                      checks.append(f"HTTP {status}; auth={','.join(schemes) or 'none recognized'}")
+          except (OSError, http.client.HTTPException) as exc:
+              reason = type(exc).__name__
+              if isinstance(exc, ssl.SSLCertVerificationError):
+                  reason += f" verify_code={exc.verify_code}"
+              elif getattr(exc, "errno", None) is not None:
+                  reason += f" errno={exc.errno}"
+              checks.append(f"{stage} FAILED: {reason} after {time.monotonic() - t:.1f} s")
+              print("::error title=EWS connectivity::" + "; ".join(checks))
+              raise SystemExit(1)
+
+          expected = status == 401 and bool({"NTLM", "Negotiate"}.intersection(schemes))
+          level = "notice" if expected else "error"
+          print(f"::{level} title=EWS connectivity::" + "; ".join(checks))
+          raise SystemExit(0 if expected else 1)
+          PY
