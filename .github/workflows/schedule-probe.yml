@@ -1,0 +1,17 @@
+name: Контрольный таймер
+
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Записать время запуска по Новосибирску
+        shell: bash
+        run: |
+          TZ=Asia/Novosibirsk date '+%Y-%m-%d %H:%M:%S %:z (Новосибирск)' | tee -a "$GITHUB_STEP_SUMMARY"
